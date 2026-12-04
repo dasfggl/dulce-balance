@@ -4,6 +4,33 @@
   const { finance: F, models: Mo, store: S, theme: T, money: M } = DB;
   const DAYS = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [0, 'Dom']];
 
+  function SyncCard() {
+    const Y = window.SYNC || {};
+    const [email, setEmail] = useState(''); const [pass, setPass] = useState(''); const [busy, setBusy] = useState(false); const [mode, setMode] = useState('entrar');
+    const run = async (fn) => { setBusy(true); try { await fn(); } catch (e) { /* el mensaje queda en SYNC.error */ } setBusy(false); APP.rerender(); };
+    const LABEL = { apagada: 'Sin sesión', conectando: 'Conectando…', sincronizando: 'Sincronizando…', sincronizada: 'Todo sincronizado', 'sin conexión': 'Sin internet: se sincroniza al volver la conexión', error: 'Error' };
+    if (!Y.configured) return html`<${Card} title="Sincronización entre dispositivos" sub="Aún no está activada"><p class="muted small">Cuando se active, podrás entrar con tu cuenta y ver la misma información en tu teléfono y tu computadora.</p><//>`;
+    if (!Y.ready) return html`<${Card} title="Sincronización entre dispositivos" sub=${Y.status === 'error' ? 'Error' : 'Cargando…'}>${Y.error && html`<p class="err">${Y.error}</p>`}<//>`;
+    if (Y.user) return html`<${Card} title="Sincronización entre dispositivos" sub=${LABEL[Y.status] || Y.status}>
+      <p class="small">Sesión iniciada como <b>${Y.user.email || Y.user.name}</b>. Tus cambios se guardan en la nube y aparecen en los demás dispositivos donde entres con la misma cuenta.</p>
+      ${Y.error && html`<p class="err">${Y.error}</p>`}
+      <div class="actions"><button class="btn ghost" disabled=${busy} onClick=${() => UI.confirm({ title: 'Cerrar sesión', text: 'Tus datos se quedan en este dispositivo y en la nube, pero dejarán de sincronizarse aquí hasta que vuelvas a entrar.', yes: 'Cerrar sesión', onYes: () => run(() => Y.signOut()) })}>Cerrar sesión</button></div>
+    <//>`;
+    return html`<${Card} title="Sincronización entre dispositivos" sub="Entra con la misma cuenta en tu teléfono y tu computadora para ver la misma información">
+      <button class="btn primary wide" disabled=${busy} onClick=${() => run(() => Y.signInGoogle())}>Entrar con Google</button>
+      <p class="muted small" style="text-align:center;margin:2px 0">o con correo y contraseña</p>
+      <${Seg} value=${mode} set=${setMode} options=${[['entrar', 'Entrar'], ['crear', 'Crear cuenta']]} />
+      <div class="grid2">
+        <${Field} label="Correo"><input class="in" type="email" autocomplete="email" value=${email} onInput=${(e) => setEmail(e.target.value)} /><//>
+        <${Field} label="Contraseña"><input class="in" type="password" autocomplete=${mode === 'crear' ? 'new-password' : 'current-password'} value=${pass} onInput=${(e) => setPass(e.target.value)} /><//>
+      </div>
+      ${Y.error && html`<p class="err">${Y.error}</p>`}
+      <div class="actions"><button class="btn" disabled=${busy || !email || !pass} onClick=${() => run(() => Y.signInEmail(email, pass, mode === 'crear'))}>${mode === 'crear' ? 'Crear cuenta' : 'Entrar'}</button>
+      ${mode === 'entrar' && html`<button class="link small" disabled=${busy || !email} onClick=${() => run(async () => { if (await Y.resetPassword(email)) UI.toast('Te enviamos un correo para cambiar tu contraseña'); })}>Olvidé mi contraseña</button>`}</div>
+      <p class="muted small">La primera vez que entres, lo que ya tienes en este dispositivo se une con lo que haya en tu cuenta. Nada se borra.</p>
+    <//>`;
+  }
+
   UI.views.settings = function Settings() {
     const s = APP.s; const st = s.settings;
     const set = (fn, msg) => APP.commit((x) => fn(x.settings, x), msg);
@@ -63,20 +90,20 @@
         <p class="muted small">Los documentos siempre usan fondo claro apto para impresión, aunque la app esté en modo oscuro.</p>
         <button class="btn" onClick=${() => setPdf(true)}>Vista previa con ${s.quotes[0] ? s.quotes[0].folio : 'datos de muestra'}</button>
       <//>
+      <${SyncCard} />
       <${Card} title="Respaldo y restauración" sub=${'Almacenamiento: ' + S.backend + ' en este navegador · estado: ' + (APP.saveState === 'ok' ? 'guardado' : APP.saveState)}>
         <p class="muted small">El respaldo incluye recetas, registros financieros, fotografías, temas personalizados y configuración.</p>
         <div class="actions"><button class="btn primary" onClick=${() => UI.save('dulce-balance-respaldo-' + Mo.today() + '.json', S.exportBackup(s))}><${Icon} n="down" s=${16} /> Exportar respaldo</button>
         <label class="btn">Restaurar respaldo<input type="file" accept=".json,application/json" hidden ref=${fileRef} onChange=${restore} /></label></div>
-        ${!UI.downloadsReady && html`<p class="small tx-warning">Este visor no permite descargas; abre el artifact en claude.ai desde un navegador para exportar.</p>`}
       <//>
       <${Card} title="Datos de demostración">
         <div class="actions">${S.hasDemo(s) ? html`<button class="btn danger" onClick=${() => UI.confirm({ title: 'Eliminar datos ficticios', text: 'Solo se borran los registros de demostración.', danger: true, yes: 'Eliminar', onYes: () => APP.commit((x) => S.removeDemo(x), 'Datos ficticios eliminados') })}>Eliminar datos ficticios</button>` : html`<button class="btn" onClick=${() => APP.commit((x) => S.loadDemo(x), 'Datos ficticios cargados')}>Cargar datos ficticios</button>`}
         <button class="btn ghost" onClick=${() => APP.commit((x) => (x.settings.onboarded = false))}>Repetir asistente de bienvenida</button>
-        <button class="btn ghost danger-t" onClick=${() => UI.confirm({ title: 'Borrar toda la información', text: 'Se eliminan todos los datos guardados en este navegador. Exporta un respaldo antes si lo necesitas.', danger: true, yes: 'Borrar todo', onYes: async () => { await S.clear(); APP.commit((x) => { const e = Mo.emptyState(); Object.keys(x).forEach((k) => delete x[k]); Object.assign(x, e, { appearance: T.defaultAppearance() }); }, 'Información borrada'); APP.tab('inicio'); } })}>Borrar todo</button></div>
+        <button class="btn ghost danger-t" onClick=${() => UI.confirm({ title: 'Borrar toda la información', text: (window.SYNC && SYNC.user) ? 'Se eliminan todos los datos de este navegador Y de la nube, en todos tus dispositivos. Exporta un respaldo antes si lo necesitas.' : 'Se eliminan todos los datos guardados en este navegador. Exporta un respaldo antes si lo necesitas.', danger: true, yes: 'Borrar todo', onYes: async () => { await S.clear(); APP.commit((x) => { const e = Mo.emptyState(); Object.keys(x).forEach((k) => delete x[k]); Object.assign(x, e, { appearance: T.defaultAppearance() }); }, 'Información borrada'); APP.tab('inicio'); } })}>Borrar todo</button></div>
       <//>
       <${Card} title="Otras preferencias">
         <${Toggle} value=${st.haptics} set=${(v) => set((x) => (x.haptics = v))} label="Retroalimentación háptica (si el dispositivo la permite)" />
-        <${Alerts} list=${[{ tone: 'info', text: 'Notificaciones locales, recordatorios, bloqueo con biometría, calendario nativo, compartir por WhatsApp y funcionamiento sin conexión se implementarán en la app móvil (Etapa 2); este visor web no los permite.' }]} />
+        <${Alerts} list=${[{ tone: 'info', text: 'Notificaciones locales, recordatorios, bloqueo con biometría, calendario nativo y compartir por WhatsApp se implementarán en la app móvil (Etapa 2).' }]} />
       <//>
       ${pdf && html`<${UI.PdfSheet} deal=${sample} mode="cliente" onClose=${() => setPdf(false)} />`}
     </div>`;

@@ -11,6 +11,7 @@
       fn(APP.s);
       APP.saveState = 'guardando';
       S.save(APP.s).then((r) => { APP.saveState = r.ok ? 'ok' : 'error'; if (!r.ok) UI.toast('No se pudo guardar localmente: ' + r.error, 'error'); APP.rerender(); });
+      if (window.SYNC) SYNC.push();
       if (msg) UI.toast(msg, tone);
       APP.applyTheme();
       APP.rerender();
@@ -81,6 +82,7 @@
     APP.applyTheme();
     preact.render(html`<${Root} />`, document.getElementById('root'));
     UI.initDownloads().then(() => APP.rerender());
+    if (window.SYNC) SYNC.init();
     // vencimiento automático de cotizaciones
     const today = Mo.today();
     if (s.quotes.some((q) => ['enviada', 'pendiente'].includes(q.status) && q.validUntil && q.validUntil < today))
